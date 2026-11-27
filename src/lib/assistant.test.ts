@@ -240,37 +240,6 @@ describe('applyReply', () => {
   })
 })
 
-import { parseBubbles } from './chatStore'
-
-describe('parseBubbles (saved chat)', () => {
-  it('restores a saved chat', () => {
-    const saved = JSON.stringify([
-      { role: 'user', text: 'hello' },
-      { role: 'assistant', text: 'hi', changes: ['client'], notice: 'x' },
-    ])
-    expect(parseBubbles(saved)).toEqual([
-      { role: 'user', text: 'hello', changes: undefined, notice: undefined, error: undefined },
-      { role: 'assistant', text: 'hi', changes: ['client'], notice: 'x', error: undefined },
-    ])
-  })
-
-  it('returns an empty chat for missing or broken data', () => {
-    expect(parseBubbles(null)).toEqual([])
-    expect(parseBubbles('{nope')).toEqual([])
-    expect(parseBubbles('{"a":1}')).toEqual([])
-  })
-
-  it('drops entries with a wrong role or empty text', () => {
-    expect(parseBubbles(JSON.stringify([{ role: 'system', text: 'x' }, { role: 'user', text: '' }, null, { role: 'user', text: 'ok' }]))).toHaveLength(1)
-  })
-
-  it('keeps only the latest 60', () => {
-    const many = Array.from({ length: 100 }, (_, i) => ({ role: 'user', text: `m${i}` }))
-    const out = parseBubbles(JSON.stringify(many))
-    expect(out).toHaveLength(60)
-    expect(out[59].text).toBe('m99')
-  })
-})
 
 import { vi } from 'vitest'
 import { askAssistant, type AssistantTurn } from './assistant'

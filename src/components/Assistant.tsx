@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { applyReply, askAssistant, type AssistantTurn } from '../lib/assistant'
+import { CHAT_KEY, MAX_SAVED, parseBubbles, timeLabel, withDaySeparators, type Bubble } from '../lib/chatStore'
 import { toDateInput, type Invoice } from '../lib/invoice'
-import { CHAT_KEY, MAX_SAVED, parseBubbles, type Bubble } from '../lib/chatStore'
 import { readStorage, writeStorage } from '../lib/storage'
 
 interface Props {
@@ -13,17 +13,33 @@ interface Props {
   onDownload: () => void
 }
 
-const GREETING: Bubble = {
-  role: 'assistant',
-  text: 'Tell me about the job in your own words, in English or Roman Urdu, and I will fill in the invoice. You can also say "clear the invoice", "new invoice" or "download it as PDF".',
+const base = import.meta.env.BASE_URL
+
+const GREETING = 'Hi! Tell me about the job, the client and the price, and I will fill in the invoice. You can also say "clear the invoice", "new invoice" or "download it as PDF".'
+
+function Avatar() {
+  return <img src={`${base}brand/invoice-icon.svg`} alt="" className="h-8 w-8 shrink-0 rounded-lg" />
+}
+
+function Typing() {
+  return (
+    <div className="flex items-end gap-2" role="status" aria-label="The assistant is working">
+      <Avatar />
+      <span className="inline-flex gap-1 rounded-2xl rounded-bl-md bg-gray-100 px-4 py-3.5">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: `${i * 0.15}s` }} />
+        ))}
+      </span>
+    </div>
+  )
 }
 
 export default function Assistant({ inv, update, aiKey, model, onDownload }: Props) {
-  // The greeting is always shown first and is not part of the saved chat.
   const [bubbles, setBubbles] = useState<Bubble[]>(() => parseBubbles(readStorage(CHAT_KEY)))
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const boxRef = useRef<HTMLTextAreaElement>(null)
   const abort = useRef<AbortController | null>(null)
 
   useEffect(() => () => abort.current?.abort(), [])
@@ -34,16 +50,23 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
   useEffect(() => {
     writeStorage(CHAT_KEY, bubbles.length ? JSON.stringify(bubbles.slice(-MAX_SAVED)) : null)
   }, [bubbles])
+  // Grow the box with the text, up to about five lines.
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  }, [draft])
 
   if (!aiKey) return null
 
-  async function send(textIn?: string) {
-    const message = (textIn ?? draft).trim()
+  async function send() {
+    const message = draft.trim()
     if (!message || busy) return
     setDraft('')
-    // What the model remembers: the plain chat text, without the "done ..." notes and without errors.
+    // What the model remembers: the plain chat text, without the "Done ..." notes and without errors.
     const history: AssistantTurn[] = bubbles.filter((b) => !b.error).map((b) => ({ role: b.role, content: b.text }))
-    setBubbles((b) => [...b, { role: 'user', text: message }])
+    setBubbles((b) => [...b, { role: 'user', text: message, at: Date.now() }])
     abort.current?.abort()
     const ctl = new AbortController()
     abort.current = ctl
@@ -52,16 +75,23 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
       const r = await askAssistant(aiKey, model, history, message, inv, toDateInput(new Date()), ctl.signal)
       const result = applyReply(inv, r)
       if (result.next !== inv) update(result.next)
-      setBubbles((b) => [...b, { role: 'assistant', text: r.reply, changes: result.changes, notice: result.notice }])
+      setBubbles((b) => [...b, { role: 'assistant', text: r.reply, at: Date.now(), changes: result.changes, notice: result.notice }])
       // Wait a moment so the preview shows the new values before the print dialog reads the page.
       if (result.download) setTimeout(onDownload, 400)
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        setBubbles((b) => [...b, { role: 'assistant', text: err instanceof Error ? err.message : 'Something went wrong. Try again.', error: true }])
+        setBubbles((b) => [...b, { role: 'assistant', text: err instanceof Error ? err.message : 'Something went wrong. Try again.', at: Date.now(), error: true }])
       }
     } finally {
       if (abort.current === ctl) setBusy(false)
     }
+  }
+
+  function newChat() {
+    abort.current?.abort()
+    setBubbles([])
+    setBusy(false)
+    setDraft('')
   }
 
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -71,66 +101,93 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
     }
   }
 
+  const rows = withDaySeparators(bubbles)
+  const canSend = Boolean(draft.trim()) && !busy
+
   return (
-    <section className="card overflow-hidden border-brand-200 bg-brand-50/40" aria-label="Fill the invoice by chatting">
-      <div className="px-4 pb-1 pt-4 sm:px-5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold tracking-tight">Fill it by chatting</h2>
-          {bubbles.length > 0 && (
-            <button type="button" className="btn-quiet" onClick={() => setBubbles([])} disabled={busy}>
-              Clear chat
-            </button>
-          )}
-        </div>
-        <p className="mt-0.5 text-sm text-gray-600">Describe the job, the client and the price. Check the invoice on the right, it updates as we talk.</p>
+    <section className="card overflow-hidden" aria-label="Chat to fill your invoice">
+      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-bold tracking-tight">Chat to fill your invoice</h2>
+        <button type="button" className="btn-ghost !gap-1.5 !px-3 !py-1.5 !text-xs" onClick={newChat} disabled={bubbles.length === 0 && !busy}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          New chat
+        </button>
       </div>
 
-      <div className="max-h-72 space-y-2.5 overflow-y-auto px-4 py-3 sm:px-5" aria-live="polite">
-        {[GREETING, ...bubbles].map((b, i) =>
-          b.role === 'user' ? (
-            <div key={i} className="flex justify-end">
-              <p className="max-w-[88%] whitespace-pre-wrap rounded-xl rounded-tr-sm bg-brand-700 px-3 py-2 text-sm leading-relaxed text-white">{b.text}</p>
-            </div>
-          ) : (
-            <div key={i} className="flex">
-              <div className={`max-w-[92%] rounded-xl rounded-tl-sm px-3 py-2 text-sm leading-relaxed ${b.error ? 'bg-red-50 text-red-700' : 'bg-white text-ink ring-1 ring-gray-200'}`}>
-                <p className="whitespace-pre-wrap">{b.text}</p>
-                {b.changes && b.changes.length > 0 && (
-                  <p className="mt-1.5 text-xs font-semibold text-brand-800">Done: {b.changes.join(', ')}</p>
-                )}
-                {b.notice && <p className="mt-1.5 text-xs font-semibold text-amber-800">{b.notice}</p>}
+      <div className="max-h-[22rem] min-h-[12rem] space-y-3 overflow-y-auto px-4 py-4 sm:px-5" role="log" aria-live="polite">
+        <div className="flex items-start gap-2">
+          <Avatar />
+          <p className="max-w-[85%] rounded-2xl rounded-bl-md bg-gray-100 px-3.5 py-2.5 text-sm leading-relaxed">{GREETING}</p>
+        </div>
+
+        {rows.map((row) => {
+          if (row.kind === 'day') {
+            return (
+              <div key={row.key} className="flex items-center gap-3 py-1" role="separator" aria-label={row.label}>
+                <span className="h-px flex-1 bg-gray-200" />
+                <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold text-gray-500">{row.label}</span>
+                <span className="h-px flex-1 bg-gray-200" />
+              </div>
+            )
+          }
+          const b = row.bubble!
+          if (b.role === 'user') {
+            return (
+              <div key={row.key} className="flex flex-col items-end">
+                <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand-700 px-3.5 py-2.5 text-sm leading-relaxed text-white">{b.text}</p>
+                {b.at && <time className="mt-1 px-1 text-[11px] text-gray-400">{timeLabel(b.at)}</time>}
+              </div>
+            )
+          }
+          return (
+            <div key={row.key} className="flex items-start gap-2">
+              <Avatar />
+              <div className="min-w-0 max-w-[85%]">
+                <div className={`rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-relaxed ${b.error ? 'bg-red-50 text-red-700' : 'bg-gray-100'}`}>
+                  <p className="whitespace-pre-wrap">{b.text}</p>
+                  {b.changes && b.changes.length > 0 && <p className="mt-1.5 text-xs font-semibold text-brand-800">Done: {b.changes.join(', ')}</p>}
+                  {b.notice && <p className="mt-1.5 text-xs font-semibold text-amber-800">{b.notice}</p>}
+                </div>
+                {b.at && <time className="mt-1 block px-1 text-[11px] text-gray-400">{timeLabel(b.at)}</time>}
               </div>
             </div>
-          ),
-        )}
-        {busy && (
-          <div className="flex" role="status" aria-label="The assistant is working">
-            <span className="inline-flex gap-1 rounded-xl bg-white px-3 py-2.5 ring-1 ring-gray-200">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: `${i * 0.15}s` }} />
-              ))}
-            </span>
-          </div>
-        )}
+          )
+        })}
+
+        {busy && <Typing />}
         <div ref={endRef} />
       </div>
 
-      <div className="flex items-end gap-2 border-t border-brand-200 bg-white px-3 py-3 sm:px-4">
-        <label htmlFor="assistant-input" className="sr-only">
-          Message to the invoice assistant
-        </label>
-        <textarea
-          id="assistant-input"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          rows={2}
-          placeholder="e.g. Ahmed ko 3 logo designs ka 12000 ka invoice banao"
-          className="field flex-1 resize-none"
-        />
-        <button type="button" className="btn-primary" onClick={() => void send()} disabled={busy || !draft.trim()}>
-          {busy ? 'Working…' : 'Send'}
-        </button>
+      <div className="border-t border-gray-200 px-3 py-3 sm:px-4">
+        <div className="flex items-end gap-2 rounded-2xl border border-gray-300 bg-white py-1.5 pl-4 pr-1.5 transition-colors focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-600/20">
+          <label htmlFor="assistant-input" className="sr-only">
+            Message to the invoice assistant
+          </label>
+          <textarea
+            id="assistant-input"
+            ref={boxRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKey}
+            rows={1}
+            placeholder="e.g. Ahmed ko 3 logo designs ka 12000 ka invoice banao"
+            className="max-h-[120px] min-h-[36px] flex-1 resize-none self-center bg-transparent py-1.5 text-sm leading-snug text-ink placeholder:text-gray-400 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void send()}
+            disabled={!canSend}
+            aria-label="Send message"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        </div>
+        <p className="mt-1.5 px-1 text-[11px] text-gray-400">Enter to send · Shift+Enter for a new line</p>
       </div>
     </section>
   )
