@@ -4,6 +4,7 @@ import Header from './components/Header'
 import Preview from './components/Preview'
 import { DEFAULT_MODEL } from './lib/groq'
 import { calculate, money, nextInvoice, parseDraft, sampleInvoice, type Invoice } from './lib/invoice'
+import { downloadInvoicePdf, findUnsupported, pdfFileName } from './lib/pdf'
 import { readStorage, writeStorage } from './lib/storage'
 
 const API_KEY = (import.meta.env.VITE_GROQ_API_KEY as string | undefined)?.trim() ?? ''
@@ -43,6 +44,32 @@ export default function App() {
     window.print()
   }
 
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfNotice, setPdfNotice] = useState('')
+
+  /** Saves the PDF straight to the computer. The print dialog is only a fallback. */
+  async function downloadPdf() {
+    if (pdfBusy) return
+    const current = invRef.current
+    setPdfNotice('')
+    const bad = findUnsupported(current)
+    if (bad) {
+      setPdfNotice(`The PDF cannot draw the character "${bad}" (for example Urdu script), so the print dialog opened instead. Choose "Save as PDF" there.`)
+      printPdf()
+      return
+    }
+    setPdfBusy(true)
+    try {
+      await downloadInvoicePdf(current)
+      setPdfNotice(`Saved ${pdfFileName(current)}. Check your Downloads folder.`)
+    } catch {
+      setPdfNotice('Could not make the PDF directly, so the print dialog opened instead. Choose "Save as PDF" there.')
+      printPdf()
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
   const total = money(calculate(inv).total, inv.currency)
 
   return (
@@ -74,8 +101,8 @@ export default function App() {
           <span className="ml-auto text-sm text-gray-500">
             Total <strong className="tabular-nums text-ink">{total}</strong>
           </span>
-          <button type="button" className="btn-primary" onClick={printPdf}>
-            Save as PDF
+          <button type="button" className="btn-primary" onClick={() => void downloadPdf()} disabled={pdfBusy}>
+            {pdfBusy ? 'Preparing…' : 'Save as PDF'}
           </button>
           <button type="button" className="btn-quiet" onClick={() => setInv(sampleInvoice())}>
             Try a sample
@@ -105,9 +132,18 @@ export default function App() {
           )}
         </div>
 
+        {pdfNotice && (
+          <p role="status" className="no-print mb-4 flex items-start justify-between gap-3 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-700">
+            <span>{pdfNotice}</span>
+            <button type="button" className="btn-quiet shrink-0" onClick={() => setPdfNotice('')}>
+              Dismiss
+            </button>
+          </p>
+        )}
+
         <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className={`no-print ${view === 'edit' ? 'block' : 'hidden'} lg:block`}>
-            <Editor inv={inv} update={update} aiKey={API_KEY} model={MODEL} onDownload={printPdf} />
+            <Editor inv={inv} update={update} aiKey={API_KEY} model={MODEL} onDownload={() => void downloadPdf()} />
           </div>
           <div className={`preview-pane ${view === 'preview' ? 'block' : 'hidden'} lg:block`}>
             <div className="lg:sticky lg:top-4">

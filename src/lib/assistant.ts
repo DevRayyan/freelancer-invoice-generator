@@ -57,7 +57,7 @@ Rules:
 - Never invent amounts, names, emails, phone numbers, addresses or bank details. If a price is missing, add the item with rate 0 and ask for it in "reply".
 - Numbers are plain numbers. Turn "50,000" into 50000, "1k" into 1000, "2.5k" into 2500, "1 lakh" into 100000 and "1 crore" into 10000000.
 - Currency: "$" or "dollars" means USD, "£" means GBP, "€" means EUR, "Rs", "rupees" or "PKR" means PKR, "AED" or "dirham" means AED, "SAR" or "riyal" means SAR, "₹" means INR. When the person gives an amount in a currency that is not the invoice's current currency, set "currency" in "updates" to it. Do not ask them to confirm it.
-- Actions. Use "clear" when the person asks to clear, reset, empty or start over (this clears the client, items and dates and keeps their own details). Use "new_invoice" when they ask for a new or next invoice (this also counts the invoice number up). Use "download" when they ask to download, save, print or export the PDF. The app does the action. For "download", the browser's save-as-PDF dialog opens, so say that, for example "Opening the PDF save dialog." Never mention a link or a file name.
+- Actions. Use "clear" when the person asks to clear, reset, empty or start over (this clears the client, items and dates and keeps their own details). Use "new_invoice" when they ask for a new or next invoice (this also counts the invoice number up). Use "download" when they ask to download, save, print or export the PDF. The app does the action. For "download", the PDF is saved straight to the person's computer, so say that, for example "Downloading your PDF." Never mention a link or a file name.
 - Never say you did something that is not in "updates" or "actions". Do not say "cleared" unless "actions" has "clear".
 - You are also given MISSING, a list the app worked out of what the invoice still needs. If it is not empty, and the person asked to download, do NOT use the "download" action. Instead ask ONE short question about the most important missing thing, and offer a sensible default when there is one. For the issue date, offer today's date, for example "Should I put today's date, ${today}, as the issue date?". For a missing due date, offer 14 days after the issue date.
 - When the person answers yes, ok or haan to a question you asked, apply what you offered in "updates".
@@ -292,7 +292,7 @@ export function applyReply(inv: Invoice, reply: Reply, today = new Date()): Repl
       notice = `Not saved yet: still missing ${missing[0]}.`
     } else {
       download = true
-      changes.push('opening the PDF save dialog')
+      changes.push('downloading the PDF')
     }
   }
 
