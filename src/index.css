@@ -52,9 +52,11 @@
 }
 
 @media print {
+  /* A zero page margin stops the browser printing its own date, title and URL
+     header and footer. The space around the invoice comes from its padding instead. */
   @page {
     size: A4;
-    margin: 12mm;
+    margin: 0;
   }
   html,
   body {
@@ -78,9 +80,10 @@
     left: 0;
     top: 0;
     width: 100%;
+    box-sizing: border-box;
     border: 0;
     border-radius: 0;
-    padding: 0;
+    padding: 14mm 14mm 12mm;
     box-shadow: none;
   }
 }
