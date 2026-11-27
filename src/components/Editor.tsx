@@ -6,7 +6,7 @@ import { Card, Field, NumberInput } from './Fields'
 
 interface Props {
   inv: Invoice
-  update: (patch: Partial<Invoice>) => void
+  update: (patch: Partial<Invoice> | ((prev: Invoice) => Partial<Invoice>)) => void
   aiKey: string
   model: string
 }
@@ -56,6 +56,8 @@ export default function Editor({ inv, update, aiKey, model }: Props) {
   const [logoError, setLogoError] = useState('')
   const [busyId, setBusyId] = useState('')
   const [aiError, setAiError] = useState('')
+  /** A short result message shown under the item that was just improved. */
+  const [aiNote, setAiNote] = useState<{ id: string; text: string } | null>(null)
 
   const setItem = (id: string, patch: Partial<Invoice['items'][number]>) =>
     update({ items: inv.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) })
@@ -64,8 +66,17 @@ export default function Editor({ inv, update, aiKey, model }: Props) {
     if (!text.trim()) return
     setBusyId(id)
     setAiError('')
+    setAiNote(null)
     try {
-      setItem(id, { description: await improveDescription(aiKey, model, text) })
+      const better = await improveDescription(aiKey, model, text)
+      if (!better) throw new Error('The AI sent an empty answer. Try again.')
+      if (better.trim().toLowerCase() === text.trim().toLowerCase()) {
+        setAiNote({ id, text: 'This line already reads well. Add the scope or quantity (for example "5-page website, 2 revisions") to make it stronger.' })
+      } else {
+        // Change only this item's text, so anything typed meanwhile in other fields is kept.
+        update((prev) => ({ items: prev.items.map((i) => (i.id === id ? { ...i, description: better } : i)) }))
+        setAiNote({ id, text: 'Improved. You can still edit it.' })
+      }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI could not help right now.')
     } finally {
@@ -175,11 +186,19 @@ export default function Editor({ inv, update, aiKey, model }: Props) {
               <textarea
                 id={`d-${item.id}`}
                 value={item.description}
-                onChange={(e) => setItem(item.id, { description: e.target.value })}
+                onChange={(e) => {
+                  setItem(item.id, { description: e.target.value })
+                  if (aiNote?.id === item.id) setAiNote(null)
+                }}
                 placeholder="e.g. Logo design, 3 concepts"
                 rows={2}
                 className="field mt-1"
               />
+              {aiNote?.id === item.id && (
+                <p role="status" className="mt-1.5 text-xs text-gray-600">
+                  {aiNote.text}
+                </p>
+              )}
               <div className="mt-2 grid grid-cols-3 gap-2">
                 <NumberInput label="Qty" value={item.qty} onChange={(qty) => setItem(item.id, { qty })} placeholder="1" />
                 <NumberInput label="Rate" value={item.rate} onChange={(rate) => setItem(item.id, { rate })} />

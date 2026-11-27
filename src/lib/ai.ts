@@ -13,7 +13,12 @@ export async function improveDescription(key: string, model: string, text: strin
       {
         role: 'system',
         content:
-          'You write line items for freelancer invoices. Rewrite the text as one clear, professional line, under 14 words. Keep every fact the user gave. Do not add numbers, tools, deliverables or dates they did not mention. Answer with the line only, no quotes, no full stop at the end.',
+          `You polish line items for freelancer invoices. Rewrite the text as one clear, professional line, under 14 words.
+- Fix spelling and spacing, and use the standard industry term ("website" not "web site", "logo design", "copywriting", "mobile app development").
+- Name the deliverable plainly and use sentence case.
+- Keep every fact the user gave. Never add numbers, quantities, tools, deliverables or dates they did not mention.
+- If the text is already good, keep the meaning and only tighten the wording.
+Answer with the line only, no quotes, no full stop at the end.`,
       },
       { role: 'user', content: text },
     ],

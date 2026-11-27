@@ -21,7 +21,11 @@ export default function App() {
     return () => clearTimeout(t)
   }, [inv])
 
-  const update = useCallback((patch: Partial<Invoice>) => setInv((prev) => ({ ...prev, ...patch })), [])
+  const update = useCallback(
+    (patch: Partial<Invoice> | ((prev: Invoice) => Partial<Invoice>)) =>
+      setInv((prev) => ({ ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) })),
+    [],
+  )
 
   function printPdf() {
     // The PDF file name comes from the page title.
