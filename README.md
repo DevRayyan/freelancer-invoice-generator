@@ -27,6 +27,7 @@ Freelancers on Fiverr, Upwork and local clients often type invoices into Word or
 | **Currencies** | PKR, USD, EUR, GBP, AED, SAR, INR, CAD and AUD |
 | **Your branding** | Upload a logo and pick one of six colours |
 | **Remembers you** | Your details, payment info and the draft are saved in this browser. **New invoice** keeps them, clears the client and items, and counts the number up (INV-009 becomes INV-010) |
+| **Fill it by chatting (optional)** | Describe the job in English or Roman Urdu, for example *Ali Traders ko logo design ka 15000 ka bill banao*, and the assistant fills in the client, items, prices, tax, discount, currency and dates. Keep chatting to change things. Everything it returns is checked before it touches the form |
 | **AI help (optional)** | Rewrite an item line to read professionally, and write the email that sends the invoice, a payment reminder, or a thank-you note. The AI only uses what is on the invoice |
 
 ## How it works
@@ -34,14 +35,15 @@ Freelancers on Fiverr, Upwork and local clients often type invoices into Word or
 - Everything runs in the browser. There is no backend and no account. The draft is kept in `localStorage`.
 - Money is stored and added as integer cents in [`src/lib/invoice.ts`](src/lib/invoice.ts). Discounts are capped so a total can never go below zero.
 - The amount in words, for example *Sixty-eight thousand four hundred rupees only*, comes from [`src/lib/words.ts`](src/lib/words.ts).
-- The AI buttons call [Groq](https://groq.com) with `openai/gpt-oss-120b`. The prompts forbid inventing amounts, dates or bank details. If there is no key, the AI buttons are hidden and the rest works.
+- The AI features call [Groq](https://groq.com) with `openai/gpt-oss-120b`. The prompts forbid inventing amounts, dates or bank details. If there is no key, the AI features are hidden and the rest works.
+- The chat assistant answers in JSON. [`src/lib/assistant.ts`](src/lib/assistant.ts) checks every field before it is applied: dates must be real, numbers plain and non-negative, currencies from the list, and unknown fields are ignored. The logo is never sent to the AI.
 
 ## Tech stack
 
 - React 18, TypeScript and Vite 5
 - Tailwind CSS 3 with Google Sans
 - Groq chat completions for the optional AI help
-- Vitest, with tests for the maths, dates, invoice numbers and amount in words
+- Vitest, with tests for the maths, dates, invoice numbers, amount in words and the chat assistant's validation
 
 ## Run it locally
 
@@ -81,6 +83,7 @@ This is a static site, so any `VITE_` value is compiled into the JavaScript that
 |---|---|
 | `src/lib/invoice.ts` | The invoice model, totals, dates, invoice numbers and saved drafts |
 | `src/lib/words.ts` | Amount in words |
+| `src/lib/assistant.ts` | The chat assistant: prompt, and checking and applying its answer |
 | `src/lib/ai.ts` | Prompts for the item rewrite and the email drafts |
 | `src/lib/groq.ts` | Groq client |
 | `src/components/` | Header, editor, preview and AI writer |

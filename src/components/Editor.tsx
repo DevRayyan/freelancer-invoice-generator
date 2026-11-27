@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { improveDescription } from '../lib/ai'
 import { ACCENTS, CURRENCIES, blankItem, calculate, money, type Invoice, type Party } from '../lib/invoice'
 import AiWriter from './AiWriter'
+import Assistant from './Assistant'
 import { Card, Field, NumberInput } from './Fields'
 
 interface Props {
@@ -98,6 +99,8 @@ export default function Editor({ inv, update, aiKey, model }: Props) {
 
   return (
     <div className="space-y-4">
+      <Assistant inv={inv} update={update} aiKey={aiKey} model={model} />
+
       <Card title="Your details" hint="Saved in this browser, so you only type them once.">
         <PartyFields party={inv.from} onChange={(from) => update({ from })} nameLabel="Your name or business" />
         <div>
