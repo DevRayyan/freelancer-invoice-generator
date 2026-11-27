@@ -99,6 +99,43 @@ export function newInvoice(today = new Date()): Invoice {
   }
 }
 
+/**
+ * Clears the work: client, items, discount and dates. Your own details, logo, payment info,
+ * colour, currency, tax rate, notes and the invoice number stay, so you do not retype them.
+ */
+export function clearInvoice(prev: Invoice, today = new Date()): Invoice {
+  const fresh = newInvoice(today)
+  return {
+    ...fresh,
+    number: prev.number,
+    currency: prev.currency,
+    accent: prev.accent,
+    logo: prev.logo,
+    from: prev.from,
+    taxRate: prev.taxRate,
+    showWords: prev.showWords,
+    payment: prev.payment,
+    notes: prev.notes,
+  }
+}
+
+const hasDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
+
+/** What an invoice still needs before it is worth sending. Used to make the assistant ask. */
+export function missingFields(inv: Invoice): string[] {
+  const out: string[] = []
+  if (!inv.from.name.trim()) out.push('your name or business name')
+  if (!inv.to.name.trim()) out.push('the client name')
+  if (!hasDate(inv.issueDate)) out.push('the issue date')
+  if (!hasDate(inv.dueDate)) out.push('the due date')
+  inv.items.forEach((item, idx) => {
+    const n = idx + 1
+    if (!item.description.trim()) out.push(`the description of item ${n}`)
+    else if (!(item.rate > 0)) out.push(`the price of item ${n} ("${item.description.trim()}")`)
+  })
+  return out
+}
+
 /** The next invoice for the same business: details stay, the client and items are cleared. */
 export function nextInvoice(prev: Invoice, today = new Date()): Invoice {
   const fresh = newInvoice(today)

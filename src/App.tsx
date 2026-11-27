@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Editor from './components/Editor'
 import Header from './components/Header'
 import Preview from './components/Preview'
@@ -27,10 +27,14 @@ export default function App() {
     [],
   )
 
+  // The assistant can ask for a download a moment after an update, so read the newest invoice.
+  const invRef = useRef(inv)
+  invRef.current = inv
+
   function printPdf() {
     // The PDF file name comes from the page title.
     const original = document.title
-    document.title = `Invoice ${inv.number || ''}`.trim()
+    document.title = `Invoice ${invRef.current.number || ''}`.trim()
     const restore = () => {
       document.title = original
       window.removeEventListener('afterprint', restore)
@@ -103,7 +107,7 @@ export default function App() {
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className={`no-print ${view === 'edit' ? 'block' : 'hidden'} lg:block`}>
-            <Editor inv={inv} update={update} aiKey={API_KEY} model={MODEL} />
+            <Editor inv={inv} update={update} aiKey={API_KEY} model={MODEL} onDownload={printPdf} />
           </div>
           <div className={`preview-pane ${view === 'preview' ? 'block' : 'hidden'} lg:block`}>
             <div className="lg:sticky lg:top-4">

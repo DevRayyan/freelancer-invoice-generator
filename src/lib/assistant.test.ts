@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { snapshot, applyUpdates, parseReply, systemPrompt, toNumber, validDate } from './assistant'
-import { newInvoice } from './invoice'
+import { snapshot, applyReply, applyUpdates, parseReply, systemPrompt, toNumber, validDate, type Reply } from './assistant'
+import { clearInvoice, missingFields, newInvoice } from './invoice'
 
 const base = () => newInvoice(new Date(2026, 10, 27))
 
@@ -34,6 +34,13 @@ describe('parseReply', () => {
     const r = parseReply('{"reply":"Done.","updates":{"taxRate":5}}')
     expect(r.reply).toBe('Done.')
     expect(r.updates).toEqual({ taxRate: 5 })
+    expect(r.actions).toEqual([])
+  })
+
+  it('keeps only known actions', () => {
+    const r = parseReply('{"reply":"ok","updates":{},"actions":["download","format_disk","clear"]}')
+    expect(r.actions).toEqual(['clear', 'download'])
+    expect(parseReply('{"reply":"ok","actions":"clear"}').actions).toEqual([])
   })
 
   it('reads JSON inside a code fence', () => {
@@ -122,5 +129,113 @@ describe('prompt and snapshot', () => {
     const inv = base()
     inv.logo = 'data:image/png;base64,AAAA'
     expect(JSON.stringify(snapshot(inv))).not.toContain('base64')
+  })
+})
+
+const reply = (over: Partial<Reply>): Reply => ({ reply: 'ok', updates: {}, actions: [], ...over })
+const filled = () => {
+  const inv = base()
+  inv.number = 'INV-007'
+  inv.from.name = 'Sara Khan'
+  inv.to.name = 'Webally'
+  inv.payment = 'IBAN 123'
+  inv.items = [{ id: 'a', description: 'Website', qty: 1, rate: 50000 }]
+  return inv
+}
+const today = new Date(2026, 10, 27)
+
+describe('clearInvoice', () => {
+  it('clears the work and keeps the business details and the number', () => {
+    const c = clearInvoice(filled(), today)
+    expect(c.to.name).toBe('')
+    expect(c.items).toHaveLength(1)
+    expect(c.items[0].description).toBe('')
+    expect(c.from.name).toBe('Sara Khan')
+    expect(c.payment).toBe('IBAN 123')
+    expect(c.number).toBe('INV-007')
+  })
+})
+
+describe('missingFields', () => {
+  it('lists what an empty invoice lacks', () => {
+    const m = missingFields(base())
+    expect(m).toContain('your name or business name')
+    expect(m).toContain('the client name')
+    expect(m).toContain('the description of item 1')
+  })
+
+  it('asks for a price when an item has none', () => {
+    const inv = filled()
+    inv.items[0].rate = 0
+    expect(missingFields(inv)).toEqual(['the price of item 1 ("Website")'])
+  })
+
+  it('notices an empty issue date', () => {
+    const inv = filled()
+    inv.issueDate = ''
+    expect(missingFields(inv)).toEqual(['the issue date'])
+  })
+
+  it('is empty for a complete invoice', () => {
+    expect(missingFields(filled())).toEqual([])
+  })
+})
+
+describe('applyReply', () => {
+  it('clear really clears', () => {
+    const r = applyReply(filled(), reply({ actions: ['clear'] }), today)
+    expect(r.next.to.name).toBe('')
+    expect(r.next.items[0].description).toBe('')
+    expect(r.changes).toContain('cleared the client and items')
+  })
+
+  it('new_invoice counts the number up', () => {
+    const r = applyReply(filled(), reply({ actions: ['new_invoice'] }), today)
+    expect(r.next.number).toBe('INV-008')
+    expect(r.next.to.name).toBe('')
+  })
+
+  it('applies updates on top of a clear', () => {
+    const r = applyReply(filled(), reply({ actions: ['clear'], updates: { to: { name: 'Ali' }, items: [{ description: 'Logo', qty: 1, rate: 100 }] } }), today)
+    expect(r.next.to.name).toBe('Ali')
+    expect(r.next.items[0].description).toBe('Logo')
+  })
+
+  it('sets the currency from a dollar amount update', () => {
+    const r = applyReply(filled(), reply({ updates: { currency: 'USD', items: [{ description: 'Website', qty: 1, rate: 1000 }] } }), today)
+    expect(r.next.currency).toBe('USD')
+    expect(r.next.items[0].rate).toBe(1000)
+  })
+
+  it('downloads a complete invoice', () => {
+    const r = applyReply(filled(), reply({ actions: ['download'] }), today)
+    expect(r.download).toBe(true)
+    expect(r.notice).toBeUndefined()
+  })
+
+  it('refuses to download an empty invoice and says why', () => {
+    const r = applyReply(base(), reply({ actions: ['download'] }), today)
+    expect(r.download).toBe(false)
+    expect(r.notice).toMatch(/total is 0/)
+  })
+
+  it('refuses to download when something is still missing', () => {
+    const inv = filled()
+    inv.to.name = ''
+    const r = applyReply(inv, reply({ actions: ['download'] }), today)
+    expect(r.download).toBe(false)
+    expect(r.notice).toMatch(/client name/)
+  })
+
+  it('downloads after updates in the same reply fill the gap', () => {
+    const inv = filled()
+    inv.to.name = ''
+    const r = applyReply(inv, reply({ actions: ['download'], updates: { to: { name: 'Ali' } } }), today)
+    expect(r.download).toBe(true)
+  })
+
+  it('returns the same object when nothing changes', () => {
+    const inv = filled()
+    expect(applyReply(inv, reply({}), today).next).toBe(inv)
   })
 })

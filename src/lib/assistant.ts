@@ -1,5 +1,8 @@
 import { chat, type ChatMessage } from './groq'
-import { CURRENCIES, newId, type Invoice, type Item, type Party } from './invoice'
+import { CURRENCIES, calculate, clearInvoice, missingFields, newId, nextInvoice, type Invoice, type Item, type Party } from './invoice'
+
+export type Action = 'clear' | 'new_invoice' | 'download'
+const ACTIONS: Action[] = ['clear', 'new_invoice', 'download']
 
 export interface AssistantTurn {
   role: 'user' | 'assistant'
@@ -10,6 +13,8 @@ export interface Reply {
   reply: string
   /** Raw, untrusted. Always run it through applyUpdates before using it. */
   updates: unknown
+  /** Only known action names get through. */
+  actions: Action[]
 }
 
 export interface Applied {
@@ -26,7 +31,8 @@ Today's date is ${today}.
 
 Answer with ONE JSON object, no prose, in exactly this shape:
 {
-  "reply": string,    // 1-2 short sentences. Say what you filled in, or ask ONE question if something important is missing
+  "reply": string,    // 1-2 short sentences. Say what you did, or ask ONE question if something important is missing
+  "actions": [ "clear" | "new_invoice" | "download" ],   // usually []. See the action rules below
   "updates": {        // include ONLY the fields that change. Use {} if nothing changes
     "from": { "name": string, "email": string, "phone": string, "address": string },
     "to":   { "name": string, "email": string, "phone": string, "address": string },
@@ -48,7 +54,13 @@ Rules:
 - "description" is a short professional line, like "Website development" or "Logo design, 3 concepts".
 - Work out dates from today's date. "Due in 10 days" means ${today} plus 10 days. If the issue date is not mentioned, leave it alone.
 - Never invent amounts, names, emails, phone numbers, addresses or bank details. If a price is missing, add the item with rate 0 and ask for it in "reply".
-- Numbers are plain numbers: 50000, not "50,000" or "50k".
+- Numbers are plain numbers. Turn "50,000" into 50000, "1k" into 1000, "2.5k" into 2500, "1 lakh" into 100000 and "1 crore" into 10000000.
+- Currency: "$" or "dollars" means USD, "£" means GBP, "€" means EUR, "Rs", "rupees" or "PKR" means PKR, "AED" or "dirham" means AED, "SAR" or "riyal" means SAR, "₹" means INR. When the person gives an amount in a currency that is not the invoice's current currency, set "currency" in "updates" to it. Do not ask them to confirm it.
+- Actions. Use "clear" when the person asks to clear, reset, empty or start over (this clears the client, items and dates and keeps their own details). Use "new_invoice" when they ask for a new or next invoice (this also counts the invoice number up). Use "download" when they ask to download, save, print or export the PDF. The app does the action. For "download", the browser's save-as-PDF dialog opens, so say that, for example "Opening the PDF save dialog." Never mention a link or a file name.
+- Never say you did something that is not in "updates" or "actions". Do not say "cleared" unless "actions" has "clear".
+- You are also given MISSING, a list the app worked out of what the invoice still needs. If it is not empty, and the person asked to download, do NOT use the "download" action. Instead ask ONE short question about the most important missing thing, and offer a sensible default when there is one. For the issue date, offer today's date, for example "Should I put today's date, ${today}, as the issue date?". For a missing due date, offer 14 days after the issue date.
+- When the person answers yes, ok or haan to a question you asked, apply what you offered in "updates".
+- After you fill in details, if MISSING still has something important, add ONE short question about it to "reply".
 - If the person names a different client than the one on the current invoice, this is a new invoice for that client. Replace the items with the new ones, keep the tax, currency and the sender's details as they are unless told otherwise, and say in "reply" that you started a new set of items.
 - Match the language of the LAST message. An English message gets an English reply. A message written in Roman Urdu gets a Roman Urdu reply. Never switch language on your own.
 - You only help with this invoice. If the message is about something else, put {} in "updates" and say in "reply" that you can only help with the invoice.`
@@ -86,7 +98,8 @@ function extractJson(raw: string): unknown {
 export function parseReply(raw: string): Reply {
   const data = extractJson(raw) as Record<string, unknown>
   const reply = typeof data?.reply === 'string' ? data.reply.trim() : ''
-  return { reply: reply || 'Done.', updates: data?.updates }
+  const actions = Array.isArray(data?.actions) ? ACTIONS.filter((a) => (data.actions as unknown[]).includes(a)) : []
+  return { reply: reply || 'Done.', updates: data?.updates, actions }
 }
 
 export async function askAssistant(
@@ -101,7 +114,10 @@ export async function askAssistant(
   const messages: ChatMessage[] = [
     { role: 'system', content: systemPrompt(today) },
     ...history.slice(-MAX_TURNS).map((t): ChatMessage => ({ role: t.role, content: t.content })),
-    { role: 'user', content: `CURRENT INVOICE:\n${JSON.stringify(snapshot(inv))}\n\nPERSON SAYS:\n${message}` },
+    {
+      role: 'user',
+      content: `CURRENT INVOICE:\n${JSON.stringify(snapshot(inv))}\n\nMISSING (checked by the app): ${missingFields(inv).join('; ') || 'nothing'}\n\nPERSON SAYS:\n${message}`,
+    },
   ]
   const raw = await chat(key, { model, messages, json: true, temperature: 0.1, signal })
   return parseReply(raw)
@@ -232,4 +248,52 @@ export function applyUpdates(inv: Invoice, raw: unknown): Applied {
   }
 
   return { patch, changes }
+}
+
+export interface ReplyResult {
+  /** The invoice after the actions and updates. Equal to the old one if nothing changed. */
+  next: Invoice
+  /** For the chat bubble, for example ["cleared the invoice", "client", "1 item"]. */
+  changes: string[]
+  /** True when the PDF should be saved now. */
+  download: boolean
+  /** Why a requested action was not done, if it was not. */
+  notice?: string
+}
+
+/**
+ * Applies a whole assistant answer. A reset action goes first, then the field updates on top of it,
+ * so "start over, invoice Ali for logo design" works in one message.
+ */
+export function applyReply(inv: Invoice, reply: Reply, today = new Date()): ReplyResult {
+  let base = inv
+  const changes: string[] = []
+
+  if (reply.actions.includes('new_invoice')) {
+    base = nextInvoice(inv, today)
+    changes.push(`started invoice ${base.number}`)
+  } else if (reply.actions.includes('clear')) {
+    base = clearInvoice(inv, today)
+    changes.push('cleared the client and items')
+  }
+
+  const applied = applyUpdates(base, reply.updates)
+  const next = Object.keys(applied.patch).length ? { ...base, ...applied.patch } : base
+  changes.push(...applied.changes)
+
+  let download = false
+  let notice: string | undefined
+  if (reply.actions.includes('download')) {
+    const missing = missingFields(next)
+    if (calculate(next).total <= 0) {
+      notice = 'Not saved yet: the invoice total is 0. Add an item with a price first.'
+    } else if (missing.length) {
+      notice = `Not saved yet: still missing ${missing[0]}.`
+    } else {
+      download = true
+      changes.push('opening the PDF save dialog')
+    }
+  }
+
+  return { next, changes, download, notice }
 }

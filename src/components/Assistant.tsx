@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { applyUpdates, askAssistant, type AssistantTurn } from '../lib/assistant'
+import { applyReply, askAssistant, type AssistantTurn } from '../lib/assistant'
 import { toDateInput, type Invoice } from '../lib/invoice'
 
 interface Props {
@@ -7,21 +7,25 @@ interface Props {
   update: (patch: Partial<Invoice>) => void
   aiKey: string
   model: string
+  /** Saves the invoice as a PDF. Called when the person asks the assistant to download it. */
+  onDownload: () => void
 }
 
 interface Bubble {
   role: 'user' | 'assistant'
   text: string
   changes?: string[]
+  /** Why something asked for was not done. */
+  notice?: string
   error?: boolean
 }
 
 const GREETING: Bubble = {
   role: 'assistant',
-  text: 'Tell me about the job in your own words, in English or Roman Urdu, and I will fill in the invoice. You can keep chatting to change things.',
+  text: 'Tell me about the job in your own words, in English or Roman Urdu, and I will fill in the invoice. You can also say "clear the invoice", "new invoice" or "download it as PDF".',
 }
 
-export default function Assistant({ inv, update, aiKey, model }: Props) {
+export default function Assistant({ inv, update, aiKey, model, onDownload }: Props) {
   const [bubbles, setBubbles] = useState<Bubble[]>([GREETING])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -48,9 +52,11 @@ export default function Assistant({ inv, update, aiKey, model }: Props) {
     setBusy(true)
     try {
       const r = await askAssistant(aiKey, model, history, message, inv, toDateInput(new Date()), ctl.signal)
-      const applied = applyUpdates(inv, r.updates)
-      if (Object.keys(applied.patch).length) update(applied.patch)
-      setBubbles((b) => [...b, { role: 'assistant', text: r.reply, changes: applied.changes }])
+      const result = applyReply(inv, r)
+      if (result.next !== inv) update(result.next)
+      setBubbles((b) => [...b, { role: 'assistant', text: r.reply, changes: result.changes, notice: result.notice }])
+      // Wait a moment so the preview shows the new values before the print dialog reads the page.
+      if (result.download) setTimeout(onDownload, 400)
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         setBubbles((b) => [...b, { role: 'assistant', text: err instanceof Error ? err.message : 'Something went wrong. Try again.', error: true }])
@@ -85,8 +91,9 @@ export default function Assistant({ inv, update, aiKey, model }: Props) {
               <div className={`max-w-[92%] rounded-xl rounded-tl-sm px-3 py-2 text-sm leading-relaxed ${b.error ? 'bg-red-50 text-red-700' : 'bg-white text-ink ring-1 ring-gray-200'}`}>
                 <p className="whitespace-pre-wrap">{b.text}</p>
                 {b.changes && b.changes.length > 0 && (
-                  <p className="mt-1.5 text-xs font-semibold text-brand-800">Updated: {b.changes.join(', ')}</p>
+                  <p className="mt-1.5 text-xs font-semibold text-brand-800">Done: {b.changes.join(', ')}</p>
                 )}
+                {b.notice && <p className="mt-1.5 text-xs font-semibold text-amber-800">{b.notice}</p>}
               </div>
             </div>
           ),

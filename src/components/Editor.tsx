@@ -10,6 +10,7 @@ interface Props {
   update: (patch: Partial<Invoice> | ((prev: Invoice) => Partial<Invoice>)) => void
   aiKey: string
   model: string
+  onDownload: () => void
 }
 
 function PartyFields({ party, onChange, nameLabel }: { party: Party; onChange: (p: Party) => void; nameLabel: string }) {
@@ -51,7 +52,7 @@ function readLogo(file: File): Promise<string> {
   })
 }
 
-export default function Editor({ inv, update, aiKey, model }: Props) {
+export default function Editor({ inv, update, aiKey, model, onDownload }: Props) {
   const totals = calculate(inv)
   const fileRef = useRef<HTMLInputElement>(null)
   const [logoError, setLogoError] = useState('')
@@ -99,7 +100,7 @@ export default function Editor({ inv, update, aiKey, model }: Props) {
 
   return (
     <div className="space-y-4">
-      <Assistant inv={inv} update={update} aiKey={aiKey} model={model} />
+      <Assistant inv={inv} update={update} aiKey={aiKey} model={model} onDownload={onDownload} />
 
       <Card title="Your details" hint="Saved in this browser, so you only type them once.">
         <PartyFields party={inv.from} onChange={(from) => update({ from })} nameLabel="Your name or business" />
