@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { applyReply, askAssistant, type AssistantTurn } from '../lib/assistant'
 import { toDateInput, type Invoice } from '../lib/invoice'
+import { CHAT_KEY, MAX_SAVED, parseBubbles, type Bubble } from '../lib/chatStore'
+import { readStorage, writeStorage } from '../lib/storage'
 
 interface Props {
   inv: Invoice
@@ -11,22 +13,14 @@ interface Props {
   onDownload: () => void
 }
 
-interface Bubble {
-  role: 'user' | 'assistant'
-  text: string
-  changes?: string[]
-  /** Why something asked for was not done. */
-  notice?: string
-  error?: boolean
-}
-
 const GREETING: Bubble = {
   role: 'assistant',
   text: 'Tell me about the job in your own words, in English or Roman Urdu, and I will fill in the invoice. You can also say "clear the invoice", "new invoice" or "download it as PDF".',
 }
 
 export default function Assistant({ inv, update, aiKey, model, onDownload }: Props) {
-  const [bubbles, setBubbles] = useState<Bubble[]>([GREETING])
+  // The greeting is always shown first and is not part of the saved chat.
+  const [bubbles, setBubbles] = useState<Bubble[]>(() => parseBubbles(readStorage(CHAT_KEY)))
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
@@ -36,6 +30,10 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [bubbles.length, busy])
+  // Keep the chat across reloads.
+  useEffect(() => {
+    writeStorage(CHAT_KEY, bubbles.length ? JSON.stringify(bubbles.slice(-MAX_SAVED)) : null)
+  }, [bubbles])
 
   if (!aiKey) return null
 
@@ -43,8 +41,8 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
     const message = (textIn ?? draft).trim()
     if (!message || busy) return
     setDraft('')
-    // What the model remembers: the plain chat text, without the "changed ..." notes.
-    const history: AssistantTurn[] = bubbles.filter((b) => b !== GREETING && !b.error).map((b) => ({ role: b.role, content: b.text }))
+    // What the model remembers: the plain chat text, without the "done ..." notes and without errors.
+    const history: AssistantTurn[] = bubbles.filter((b) => !b.error).map((b) => ({ role: b.role, content: b.text }))
     setBubbles((b) => [...b, { role: 'user', text: message }])
     abort.current?.abort()
     const ctl = new AbortController()
@@ -76,12 +74,19 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
   return (
     <section className="card overflow-hidden border-brand-200 bg-brand-50/40" aria-label="Fill the invoice by chatting">
       <div className="px-4 pb-1 pt-4 sm:px-5">
-        <h2 className="text-base font-bold tracking-tight">Fill it by chatting</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold tracking-tight">Fill it by chatting</h2>
+          {bubbles.length > 0 && (
+            <button type="button" className="btn-quiet" onClick={() => setBubbles([])} disabled={busy}>
+              Clear chat
+            </button>
+          )}
+        </div>
         <p className="mt-0.5 text-sm text-gray-600">Describe the job, the client and the price. Check the invoice on the right, it updates as we talk.</p>
       </div>
 
       <div className="max-h-72 space-y-2.5 overflow-y-auto px-4 py-3 sm:px-5" aria-live="polite">
-        {bubbles.map((b, i) =>
+        {[GREETING, ...bubbles].map((b, i) =>
           b.role === 'user' ? (
             <div key={i} className="flex justify-end">
               <p className="max-w-[88%] whitespace-pre-wrap rounded-xl rounded-tr-sm bg-brand-700 px-3 py-2 text-sm leading-relaxed text-white">{b.text}</p>

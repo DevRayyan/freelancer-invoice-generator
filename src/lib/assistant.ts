@@ -23,7 +23,8 @@ export interface Applied {
   changes: string[]
 }
 
-const MAX_TURNS = 8
+/** How many earlier messages go to the model with each new one: the last 12 exchanges. */
+const MAX_TURNS = 24
 
 export function systemPrompt(today: string): string {
   return `You are the assistant inside an invoice maker for freelancers. The person describes a job in their own words, in English or Roman Urdu, and you fill in the invoice for them.

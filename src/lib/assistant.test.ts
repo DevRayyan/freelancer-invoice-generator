@@ -239,3 +239,76 @@ describe('applyReply', () => {
     expect(applyReply(inv, reply({}), today).next).toBe(inv)
   })
 })
+
+import { parseBubbles } from './chatStore'
+
+describe('parseBubbles (saved chat)', () => {
+  it('restores a saved chat', () => {
+    const saved = JSON.stringify([
+      { role: 'user', text: 'hello' },
+      { role: 'assistant', text: 'hi', changes: ['client'], notice: 'x' },
+    ])
+    expect(parseBubbles(saved)).toEqual([
+      { role: 'user', text: 'hello', changes: undefined, notice: undefined, error: undefined },
+      { role: 'assistant', text: 'hi', changes: ['client'], notice: 'x', error: undefined },
+    ])
+  })
+
+  it('returns an empty chat for missing or broken data', () => {
+    expect(parseBubbles(null)).toEqual([])
+    expect(parseBubbles('{nope')).toEqual([])
+    expect(parseBubbles('{"a":1}')).toEqual([])
+  })
+
+  it('drops entries with a wrong role or empty text', () => {
+    expect(parseBubbles(JSON.stringify([{ role: 'system', text: 'x' }, { role: 'user', text: '' }, null, { role: 'user', text: 'ok' }]))).toHaveLength(1)
+  })
+
+  it('keeps only the latest 60', () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ role: 'user', text: `m${i}` }))
+    const out = parseBubbles(JSON.stringify(many))
+    expect(out).toHaveLength(60)
+    expect(out[59].text).toBe('m99')
+  })
+})
+
+import { vi } from 'vitest'
+import { askAssistant, type AssistantTurn } from './assistant'
+
+describe('askAssistant sends the earlier chat as context', () => {
+  const capture = async (history: AssistantTurn[]) => {
+    let body: { messages: { role: string; content: string }[] } | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { body: string }) => {
+        body = JSON.parse(init.body)
+        return new Response(JSON.stringify({ choices: [{ message: { content: '{"reply":"ok","updates":{},"actions":[]}' } }] }), { status: 200 })
+      }),
+    )
+    await askAssistant('k', 'm', history, 'latest message', base(), '2026-11-27')
+    vi.unstubAllGlobals()
+    return body!.messages
+  }
+
+  it('puts the system prompt first, then the history in order, then the new message with the invoice', async () => {
+    const msgs = await capture([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'reply one' },
+    ])
+    expect(msgs.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+    expect(msgs[1].content).toBe('first')
+    expect(msgs[2].content).toBe('reply one')
+    expect(msgs[3].content).toContain('CURRENT INVOICE')
+    expect(msgs[3].content).toContain('latest message')
+    expect(msgs[3].content).toContain('MISSING')
+  })
+
+  it('sends only the last 24 earlier messages, newest kept', async () => {
+    const history: AssistantTurn[] = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `m${i}` }))
+    const msgs = await capture(history)
+    const earlier = msgs.slice(1, -1)
+    expect(earlier).toHaveLength(24)
+    expect(earlier[0].content).toBe('m16')
+    expect(earlier[23].content).toBe('m39')
+  })
+})
