@@ -16,12 +16,6 @@ interface Bubble {
   error?: boolean
 }
 
-const EXAMPLES = [
-  'Invoice for Webally, website development, 50,000 PKR, 5% tax, due in 10 days',
-  'Ali Traders ko logo design ka 15000 ka bill banao',
-  'Add 3 hours of consulting at 4000 per hour',
-]
-
 const GREETING: Bubble = {
   role: 'assistant',
   text: 'Tell me about the job in your own words, in English or Roman Urdu, and I will fill in the invoice. You can keep chatting to change things.',
@@ -73,8 +67,6 @@ export default function Assistant({ inv, update, aiKey, model }: Props) {
     }
   }
 
-  const fresh = bubbles.length === 1
-
   return (
     <section className="card overflow-hidden border-brand-200 bg-brand-50/40" aria-label="Fill the invoice by chatting">
       <div className="px-4 pb-1 pt-4 sm:px-5">
@@ -110,16 +102,6 @@ export default function Assistant({ inv, update, aiKey, model }: Props) {
         )}
         <div ref={endRef} />
       </div>
-
-      {fresh && (
-        <div className="flex flex-wrap gap-2 px-4 pb-2 sm:px-5">
-          {EXAMPLES.map((ex) => (
-            <button key={ex} type="button" className="chip bg-white text-left text-gray-700 ring-1 ring-gray-200 transition-colors hover:bg-brand-100 hover:text-brand-800" onClick={() => setDraft(ex)}>
-              {ex}
-            </button>
-          ))}
-        </div>
-      )}
 
       <div className="flex items-end gap-2 border-t border-brand-200 bg-white px-3 py-3 sm:px-4">
         <label htmlFor="assistant-input" className="sr-only">
