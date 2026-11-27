@@ -1,0 +1,96 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/invoice-logo-light.svg">
+    <img src="public/brand/invoice-logo.svg" alt="Freelancer Invoice" width="360">
+  </picture>
+</p>
+
+<p align="center"><strong>Make a clean invoice in a minute and save it as a PDF. Free, no sign-up, and it runs in your browser.</strong></p>
+
+<p align="center">
+  <a href="https://devrayyan.github.io/freelancer-invoice-generator/"><strong>Live demo</strong></a> ·
+  <a href="https://devrayyan.github.io/freelancer-invoice-generator/#sample">Open with a sample invoice</a> ·
+  <a href="https://github.com/DevRayyan/freelancer-invoice-generator/issues">Report an issue</a>
+</p>
+
+Freelancers on Fiverr, Upwork and local clients often type invoices into Word or Excel and fix the totals by hand. Freelancer Invoice does the maths, lays out a clean invoice, and gives you a PDF. Your details are saved in your browser, so the next invoice takes seconds.
+
+**Try it:** [open the demo with a sample invoice](https://devrayyan.github.io/freelancer-invoice-generator/#sample), change anything, and press **Save as PDF**.
+
+## What you get
+
+| Area | What it does |
+|---|---|
+| **Live preview** | The invoice builds on the right as you type. On a phone, switch between Edit and Preview |
+| **PDF** | **Save as PDF** uses your browser's print dialog, so the PDF has real, selectable text and the file is named after the invoice number |
+| **Money you can trust** | Totals are worked out in whole cents, so they never drift. Percent or flat discount, then tax, with the total in words |
+| **Currencies** | PKR, USD, EUR, GBP, AED, SAR, INR, CAD and AUD |
+| **Your branding** | Upload a logo and pick one of six colours |
+| **Remembers you** | Your details, payment info and the draft are saved in this browser. **New invoice** keeps them, clears the client and items, and counts the number up (INV-009 becomes INV-010) |
+| **AI help (optional)** | Rewrite an item line to read professionally, and write the email that sends the invoice, a payment reminder, or a thank-you note. The AI only uses what is on the invoice |
+
+## How it works
+
+- Everything runs in the browser. There is no backend and no account. The draft is kept in `localStorage`.
+- Money is stored and added as integer cents in [`src/lib/invoice.ts`](src/lib/invoice.ts). Discounts are capped so a total can never go below zero.
+- The amount in words, for example *Sixty-eight thousand four hundred rupees only*, comes from [`src/lib/words.ts`](src/lib/words.ts).
+- The AI buttons call [Groq](https://groq.com) with `openai/gpt-oss-120b`. The prompts forbid inventing amounts, dates or bank details. If there is no key, the AI buttons are hidden and the rest works.
+
+## Tech stack
+
+- React 18, TypeScript and Vite 5
+- Tailwind CSS 3 with Google Sans
+- Groq chat completions for the optional AI help
+- Vitest, with tests for the maths, dates, invoice numbers and amount in words
+
+## Run it locally
+
+You need Node.js 18 or newer. A Groq API key from [console.groq.com/keys](https://console.groq.com/keys) is only needed for the AI buttons.
+
+```bash
+git clone https://github.com/DevRayyan/freelancer-invoice-generator.git
+cd freelancer-invoice-generator
+npm install
+cp .env.example .env
+```
+
+Put your key in `.env`:
+
+```
+VITE_GROQ_API_KEY=gsk_...
+VITE_GROQ_MODEL=openai/gpt-oss-120b
+```
+
+```bash
+npm run dev      # start the app
+npm test         # run the tests
+npm run build    # type-check and build to dist/
+npm run deploy   # build and publish to the gh-pages branch
+```
+
+## A note on the API key
+
+This is a static site, so any `VITE_` value is compiled into the JavaScript that visitors download. Anyone can read it. That is fine for a demo, but if you fork this:
+
+- use your **own** key and set a spend limit in the Groq console, and
+- for a real product, put the key behind a small server or serverless function instead.
+
+## Project structure
+
+| Path | Contents |
+|---|---|
+| `src/lib/invoice.ts` | The invoice model, totals, dates, invoice numbers and saved drafts |
+| `src/lib/words.ts` | Amount in words |
+| `src/lib/ai.ts` | Prompts for the item rewrite and the email drafts |
+| `src/lib/groq.ts` | Groq client |
+| `src/components/` | Header, editor, preview and AI writer |
+| `scripts/make-logo.mjs` | Builds the logo SVGs, with the wordmark converted to outlines |
+| `scripts/deploy.mjs` | Publishes `dist/` to GitHub Pages |
+
+## Not tax or legal advice
+
+Check the tax rate and the wording your client or country needs before you send an invoice.
+
+## License
+
+[MIT](LICENSE)
