@@ -8,6 +8,8 @@ export interface Bubble {
   /** Why something asked for was not done. */
   notice?: string
   error?: boolean
+  /** A colour palette to pick from, shown in the chat. Not sent to the model. */
+  palette?: boolean
 }
 
 export const CHAT_KEY = 'fig-chat'
@@ -28,6 +30,7 @@ export function parseBubbles(raw: string | null): Bubble[] {
         changes: Array.isArray(b.changes) ? b.changes.filter((c: unknown) => typeof c === 'string') : undefined,
         notice: typeof b.notice === 'string' ? b.notice : undefined,
         error: b.error === true ? true : undefined,
+        palette: b.palette === true ? true : undefined,
       }))
       .slice(-MAX_SAVED)
   } catch {

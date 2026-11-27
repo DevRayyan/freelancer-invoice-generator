@@ -43,6 +43,37 @@ export const ACCENTS = [
   { id: '#111827', name: 'Black' },
 ]
 
+export const isHexColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim())
+
+function luminance(r: number, g: number, b: number): number {
+  const lin = (c: number) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/**
+ * The invoice puts white text on the accent colour (the table header, the PDF band). A light colour
+ * like yellow would make that unreadable, so it is darkened until the contrast with white is at least 4.5.
+ */
+export function fixAccent(hex: string): string {
+  const n = parseInt(hex.trim().slice(1), 16)
+  let [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  for (let i = 0; i < 60 && 1.05 / (luminance(r, g, b) + 0.05) < 4.5; i++) {
+    r = Math.round(r * 0.93)
+    g = Math.round(g * 0.93)
+    b = Math.round(b * 0.93)
+  }
+  const h = (v: number) => v.toString(16).padStart(2, '0')
+  return `#${h(r)}${h(g)}${h(b)}`.toUpperCase()
+}
+
+/** "Blue" for a palette colour, otherwise the hex code. */
+export function colourName(hex: string): string {
+  return ACCENTS.find((a) => a.id.toLowerCase() === hex.trim().toLowerCase())?.name ?? hex.trim().toUpperCase()
+}
+
 let counter = 0
 export const newId = (): string => `i${Date.now().toString(36)}${(counter++).toString(36)}`
 
@@ -211,7 +242,7 @@ export function parseDraft(raw: string | null, today = new Date()): Invoice {
       issueDate: str(d.issueDate, base.issueDate),
       dueDate: str(d.dueDate, base.dueDate),
       currency: CURRENCIES.includes(d.currency as string) ? (d.currency as string) : base.currency,
-      accent: ACCENTS.some((a) => a.id === d.accent) ? (d.accent as string) : base.accent,
+      accent: isHexColor(d.accent) ? fixAccent(d.accent) : base.accent,
       logo: str(d.logo, ''),
       from: party(d.from, base.from),
       to: party(d.to, base.to),

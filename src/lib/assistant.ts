@@ -1,8 +1,8 @@
-import { chat, type ChatMessage } from './groq'
-import { CURRENCIES, calculate, clearInvoice, missingFields, newId, nextInvoice, type Invoice, type Item, type Party } from './invoice'
+import { GroqError, chat, type ChatMessage } from './groq'
+import { CURRENCIES, calculate, clearInvoice, fixAccent, isHexColor, missingFields, newId, nextInvoice, type Invoice, type Item, type Party } from './invoice'
 
-export type Action = 'clear' | 'new_invoice' | 'download'
-const ACTIONS: Action[] = ['clear', 'new_invoice', 'download']
+export type Action = 'clear' | 'new_invoice' | 'download' | 'show_colors'
+const ACTIONS: Action[] = ['clear', 'new_invoice', 'download', 'show_colors']
 
 export interface AssistantTurn {
   role: 'user' | 'assistant'
@@ -33,7 +33,7 @@ Today's date is ${today}.
 Answer with ONE JSON object, no prose, in exactly this shape:
 {
   "reply": string,    // 1-2 short sentences. Say what you did, or ask ONE question if something important is missing
-  "actions": [ "clear" | "new_invoice" | "download" ],   // usually []. See the action rules below
+  "actions": [ "clear" | "new_invoice" | "download" | "show_colors" ],   // usually []. See the action rules below
   "updates": {        // include ONLY the fields that change. Use {} if nothing changes
     "from": { "name": string, "email": string, "phone": string, "address": string },
     "to":   { "name": string, "email": string, "phone": string, "address": string },
@@ -41,6 +41,7 @@ Answer with ONE JSON object, no prose, in exactly this shape:
     "issueDate": "YYYY-MM-DD",
     "dueDate": "YYYY-MM-DD",
     "currency": "PKR" | "USD" | "EUR" | "GBP" | "AED" | "SAR" | "INR" | "CAD" | "AUD",
+    "accent": "#RRGGBB",   // the invoice colour
     "items": [ { "description": string, "qty": number, "rate": number } ],
     "discount": { "type": "percent" | "amount", "value": number },
     "taxRate": number,
@@ -58,6 +59,8 @@ Rules:
 - Numbers are plain numbers. Turn "50,000" into 50000, "1k" into 1000, "2.5k" into 2500, "1 lakh" into 100000 and "1 crore" into 10000000.
 - Currency: "$" or "dollars" means USD, "£" means GBP, "€" means EUR, "Rs", "rupees" or "PKR" means PKR, "AED" or "dirham" means AED, "SAR" or "riyal" means SAR, "₹" means INR. When the person gives an amount in a currency that is not the invoice's current currency, set "currency" in "updates" to it. Do not ask them to confirm it.
 - Actions. Use "clear" when the person asks to clear, reset, empty or start over (this clears the client, items and dates and keeps their own details). Use "new_invoice" when they ask for a new or next invoice (this also counts the invoice number up). Use "download" when they ask to download, save, print or export the PDF. The app does the action. For "download", the PDF is saved straight to the person's computer, so say that, for example "Downloading your PDF." Never mention a link or a file name.
+- Colour. When the person wants to change the invoice colour but does not say which one ("change the colour", "colour change karo"), use the "show_colors" action and say in "reply" to pick one of the colours shown below. The app shows the palette. When they name a colour, set "accent" in "updates": Orange #C2410C, Blue #1D4ED8, Green #047857, Violet #6D28D9, Red #BE123C, Black #111827. For any other colour name pick a deep hex of that colour. After you change the colour, end "reply" by asking if they want to download the PDF now.
+- When the person says yes (yes, ok, haan, kardo, theek hai) to your question about downloading the PDF, use the "download" action.
 - Never say you did something that is not in "updates" or "actions". Do not say "cleared" unless "actions" has "clear".
 - You are also given MISSING, a list the app worked out of what the invoice still needs. If it is not empty, and the person asked to download, do NOT use the "download" action. Instead ask ONE short question about the most important missing thing, and offer a sensible default when there is one. For the issue date, offer today's date, for example "Should I put today's date, ${today}, as the issue date?". For a missing due date, offer 14 days after the issue date.
 - When the person answers yes, ok or haan to a question you asked, apply what you offered in "updates".
@@ -120,7 +123,15 @@ export async function askAssistant(
       content: `CURRENT INVOICE:\n${JSON.stringify(snapshot(inv))}\n\nMISSING (checked by the app): ${missingFields(inv).join('; ') || 'nothing'}\n\nPERSON SAYS:\n${message}`,
     },
   ]
-  const raw = await chat(key, { model, messages, json: true, temperature: 0.1, signal })
+  let raw: string
+  try {
+    raw = await chat(key, { model, messages, json: true, temperature: 0.1, signal })
+  } catch (err) {
+    // Groq sometimes fails to produce JSON in JSON mode (400 "failed_generation"). Ask once more
+    // without JSON mode. The prompt still asks for JSON and parseReply finds it in the text.
+    if (err instanceof GroqError && err.status === 400) raw = await chat(key, { model, messages, json: false, temperature: 0.1, signal })
+    else throw err
+  }
   return parseReply(raw)
 }
 
@@ -198,6 +209,14 @@ export function applyUpdates(inv: Invoice, raw: unknown): Applied {
     changes.push('currency')
   }
 
+  if (isHexColor(raw.accent)) {
+    const accent = fixAccent(raw.accent)
+    if (accent.toLowerCase() !== inv.accent.toLowerCase()) {
+      patch.accent = accent
+      changes.push('colour')
+    }
+  }
+
   if (Array.isArray(raw.items)) {
     const items: Item[] = raw.items
       .filter(isObject)
@@ -258,6 +277,8 @@ export interface ReplyResult {
   changes: string[]
   /** True when the PDF should be saved now. */
   download: boolean
+  /** True when the chat should show the colour palette. */
+  showColors: boolean
   /** Why a requested action was not done, if it was not. */
   notice?: string
 }
@@ -296,5 +317,5 @@ export function applyReply(inv: Invoice, reply: Reply, today = new Date()): Repl
     }
   }
 
-  return { next, changes, download, notice }
+  return { next, changes, download, notice, showColors: reply.actions.includes('show_colors') }
 }

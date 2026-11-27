@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { improveDescription } from '../lib/ai'
-import { ACCENTS, CURRENCIES, blankItem, calculate, money, type Invoice, type Party } from '../lib/invoice'
+import { ACCENTS, CURRENCIES, blankItem, calculate, fixAccent, money, type Invoice, type Party } from '../lib/invoice'
 import AiWriter from './AiWriter'
 import Assistant from './Assistant'
 import { Card, Field, NumberInput } from './Fields'
@@ -148,20 +148,31 @@ export default function Editor({ inv, update, aiKey, model, onDownload }: Props)
         </div>
         <div>
           <p className="label">Colour</p>
-          <div className="mt-1.5 flex gap-2" role="radiogroup" aria-label="Invoice colour">
+          <div className="mt-1.5 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Invoice colour">
             {ACCENTS.map((a) => (
               <button
                 key={a.id}
                 type="button"
                 role="radio"
-                aria-checked={inv.accent === a.id}
+                aria-checked={inv.accent.toLowerCase() === a.id.toLowerCase()}
                 aria-label={a.name}
                 title={a.name}
                 onClick={() => update({ accent: a.id })}
-                className={`h-8 w-8 rounded-full border-2 transition-transform ${inv.accent === a.id ? 'scale-110 border-ink' : 'border-white ring-1 ring-gray-300'}`}
+                className={`h-8 w-8 rounded-full border-2 transition-transform ${inv.accent.toLowerCase() === a.id.toLowerCase() ? 'scale-110 border-ink' : 'border-white ring-1 ring-gray-300'}`}
                 style={{ background: a.id }}
               />
             ))}
+            <label htmlFor="accent-custom" className="ml-1 text-xs font-semibold text-gray-600">
+              Custom
+            </label>
+            {/* Any colour is allowed. A very light one is darkened so the white table header stays readable. */}
+            <input
+              id="accent-custom"
+              type="color"
+              value={inv.accent}
+              onChange={(e) => update({ accent: fixAccent(e.target.value) })}
+              className="h-8 w-10 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
+            />
           </div>
         </div>
       </Card>

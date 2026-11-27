@@ -281,3 +281,94 @@ describe('askAssistant sends the earlier chat as context', () => {
     expect(earlier[23].content).toBe('m39')
   })
 })
+
+import { colourName, fixAccent, isHexColor, parseDraft } from './invoice'
+import { GroqError } from './groq'
+
+describe('colours', () => {
+  it('knows what a hex colour looks like', () => {
+    expect(isHexColor('#1D4ED8')).toBe(true)
+    expect(isHexColor(' #1d4ed8 ')).toBe(true)
+    expect(isHexColor('blue')).toBe(false)
+    expect(isHexColor('#fff')).toBe(false)
+    expect(isHexColor(123)).toBe(false)
+  })
+
+  it('leaves a dark colour alone and darkens a light one so white text stays readable', () => {
+    expect(fixAccent('#1d4ed8')).toBe('#1D4ED8')
+    const yellow = fixAccent('#FFEB3B')
+    expect(yellow).not.toBe('#FFEB3B')
+    const n = parseInt(yellow.slice(1), 16)
+    // Much darker than the pale input: no channel is above the original, and the brightest one dropped.
+    expect(Math.max((n >> 16) & 255, (n >> 8) & 255, n & 255)).toBeLessThan(235)
+    expect(fixAccent('#FFFFFF')).not.toBe('#FFFFFF')
+  })
+
+  it('names palette colours and shows other colours as hex', () => {
+    expect(colourName('#1d4ed8')).toBe('Blue')
+    expect(colourName('#ABCDEF')).toBe('#ABCDEF')
+  })
+
+  it('applies an accent from the assistant and fixes a pale one', () => {
+    const inv = base()
+    const { patch, changes } = applyUpdates(inv, { accent: '#047857' })
+    expect(patch.accent).toBe('#047857')
+    expect(changes).toEqual(['colour'])
+    expect(applyUpdates(inv, { accent: '#ffff00' }).patch.accent).not.toBe('#ffff00')
+    expect(applyUpdates(inv, { accent: 'green' }).patch).toEqual({})
+    expect(applyUpdates(inv, { accent: inv.accent }).changes).toEqual([])
+  })
+
+  it('keeps a custom accent when a saved draft is read back', () => {
+    expect(parseDraft(JSON.stringify({ accent: '#0F766E' })).accent).toBe('#0F766E')
+    expect(parseDraft(JSON.stringify({ accent: 'red' })).accent).toBe('#C2410C')
+  })
+
+  it('shows the palette when the assistant asks for it', () => {
+    const r = applyReply(base(), { reply: 'Pick one', updates: {}, actions: ['show_colors'] }, new Date(2026, 10, 27))
+    expect(r.showColors).toBe(true)
+    expect(r.changes).toEqual([])
+    expect(applyReply(base(), { reply: 'x', updates: {}, actions: [] }, new Date(2026, 10, 27)).showColors).toBe(false)
+  })
+
+  it('parses the new action name', () => {
+    expect(parseReply('{"reply":"ok","actions":["show_colors","oops"]}').actions).toEqual(['show_colors'])
+  })
+})
+
+describe('askAssistant retry', () => {
+  it('asks again without JSON mode when Groq fails to generate JSON', async () => {
+    const calls: { response_format?: unknown }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { body: string }) => {
+        const body = JSON.parse(init.body)
+        calls.push(body)
+        if (body.response_format) {
+          return new Response(JSON.stringify({ error: { message: "Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details." } }), { status: 400 })
+        }
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'Sure: {"reply":"Pick a colour","updates":{},"actions":["show_colors"]}' } }] }), { status: 200 })
+      }),
+    )
+    const r = await askAssistant('k', 'm', [], 'invoice colour change karo', base(), '2026-11-27')
+    vi.unstubAllGlobals()
+    expect(calls).toHaveLength(2)
+    expect(calls[0].response_format).toBeTruthy()
+    expect(calls[1].response_format).toBeUndefined()
+    expect(r.actions).toEqual(['show_colors'])
+  })
+
+  it('does not retry on other errors', async () => {
+    let n = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        n++
+        return new Response(JSON.stringify({ error: { message: 'bad key' } }), { status: 401 })
+      }),
+    )
+    await expect(askAssistant('k', 'm', [], 'hi', base(), '2026-11-27')).rejects.toBeInstanceOf(GroqError)
+    vi.unstubAllGlobals()
+    expect(n).toBe(1)
+  })
+})

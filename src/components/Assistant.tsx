@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { applyReply, askAssistant, type AssistantTurn } from '../lib/assistant'
 import { CHAT_KEY, MAX_SAVED, parseBubbles, timeLabel, withDaySeparators, type Bubble } from '../lib/chatStore'
-import { toDateInput, type Invoice } from '../lib/invoice'
+import { ACCENTS, colourName, fixAccent, toDateInput, type Invoice } from '../lib/invoice'
 import { readStorage, writeStorage } from '../lib/storage'
 
 interface Props {
@@ -30,6 +30,46 @@ function Typing() {
           <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: `${i * 0.15}s` }} />
         ))}
       </span>
+    </div>
+  )
+}
+
+/** The default colours, plus a picker for any other colour. */
+function Palette({ current, onPick }: { current: string; onPick: (hex: string) => void }) {
+  const [custom, setCustom] = useState(current)
+  return (
+    <div>
+      <p className="text-sm">Pick a colour for the invoice</p>
+      <div className="mt-2.5 flex flex-wrap gap-2" role="radiogroup" aria-label="Invoice colour">
+        {ACCENTS.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="radio"
+            aria-checked={current.toLowerCase() === a.id.toLowerCase()}
+            aria-label={a.name}
+            title={a.name}
+            onClick={() => onPick(a.id)}
+            className={`h-8 w-8 rounded-full border-2 transition-transform hover:scale-110 ${current.toLowerCase() === a.id.toLowerCase() ? 'scale-110 border-ink' : 'border-white ring-1 ring-gray-300'}`}
+            style={{ background: a.id }}
+          />
+        ))}
+      </div>
+      <div className="mt-3 flex items-center gap-2 border-t border-gray-200 pt-3">
+        <label htmlFor="custom-colour" className="text-xs font-semibold text-gray-600">
+          Or choose any colour
+        </label>
+        <input
+          id="custom-colour"
+          type="color"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          className="h-8 w-10 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
+        />
+        <button type="button" className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => onPick(custom)}>
+          Use this colour
+        </button>
+      </div>
     </div>
   )
 }
@@ -65,7 +105,7 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
     if (!message || busy) return
     setDraft('')
     // What the model remembers: the plain chat text, without the "Done ..." notes and without errors.
-    const history: AssistantTurn[] = bubbles.filter((b) => !b.error).map((b) => ({ role: b.role, content: b.text }))
+    const history: AssistantTurn[] = bubbles.filter((b) => !b.error && !b.palette).map((b) => ({ role: b.role, content: b.text }))
     setBubbles((b) => [...b, { role: 'user', text: message, at: Date.now() }])
     abort.current?.abort()
     const ctl = new AbortController()
@@ -75,7 +115,12 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
       const r = await askAssistant(aiKey, model, history, message, inv, toDateInput(new Date()), ctl.signal)
       const result = applyReply(inv, r)
       if (result.next !== inv) update(result.next)
-      setBubbles((b) => [...b, { role: 'assistant', text: r.reply, at: Date.now(), changes: result.changes, notice: result.notice }])
+      const now = Date.now()
+      setBubbles((b) => [
+        ...b,
+        { role: 'assistant', text: r.reply, at: now, changes: result.changes, notice: result.notice },
+        ...(result.showColors ? [{ role: 'assistant' as const, text: 'Pick a colour for the invoice', at: now, palette: true }] : []),
+      ])
       // Wait a moment so the preview shows the new values before the print dialog reads the page.
       if (result.download) setTimeout(onDownload, 400)
     } catch (err) {
@@ -85,6 +130,16 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
     } finally {
       if (abort.current === ctl) setBusy(false)
     }
+  }
+
+  /** Called when a swatch or the custom colour is chosen in the chat. No AI call is needed for this. */
+  function chooseColor(hex: string) {
+    const fixed = fixAccent(hex)
+    update({ accent: fixed })
+    setBubbles((b) => [
+      ...b,
+      { role: 'assistant', text: `Done, I set the invoice colour to ${colourName(fixed)}. Do you want me to download the PDF now?`, at: Date.now(), changes: ['colour'] },
+    ])
   }
 
   function newChat() {
@@ -138,6 +193,19 @@ export default function Assistant({ inv, update, aiKey, model, onDownload }: Pro
               <div key={row.key} className="flex flex-col items-end">
                 <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand-700 px-3.5 py-2.5 text-sm leading-relaxed text-white">{b.text}</p>
                 {b.at && <time className="mt-1 px-1 text-[11px] text-gray-400">{timeLabel(b.at)}</time>}
+              </div>
+            )
+          }
+          if (b.palette) {
+            return (
+              <div key={row.key} className="flex items-start gap-2">
+                <Avatar />
+                <div className="min-w-0 max-w-[92%]">
+                  <div className="rounded-2xl rounded-bl-md bg-gray-100 px-3.5 py-3">
+                    <Palette current={inv.accent} onPick={chooseColor} />
+                  </div>
+                  {b.at && <time className="mt-1 block px-1 text-[11px] text-gray-400">{timeLabel(b.at)}</time>}
+                </div>
               </div>
             )
           }
